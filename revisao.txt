@@ -1,0 +1,47 @@
+Etapa 1 – Model, validators e ModelForm
+O ModelForm (e o Admin) herdam automaticamente os validators do Model. Redeclarar o campo duplica regras e sobrescreve configurações originais (como max_length, blank e validators).
+
+O validator apenas valida e lança erro; o clean_<campo>() também pode alterar e retornar o valor (ex.: .strip()).
+
+Se link falhar na validação, o Django o remove de cleaned_data. Usar cleaned_data["link"] causaria KeyError; .get() retorna None com segurança.
+
+O módulo é importado uma única vez ao iniciar o servidor, então a data ficaria "congelada" no dia da inicialização.
+
+A validação HTML é só UX e pode ser burlada no navegador ou via curl/Postman; a validação no servidor garante segurança e integridade.
+
+Etapa 2 – Upload do banner e Class-Based Views
+Estáticos são arquivos do projeto (CSS, JS); mídia são arquivos enviados pelo usuário (banners). No banco fica salvo apenas o caminho relativo do arquivo.
+
+O arquivo binário não é enviado para request.FILES. Como o campo é opcional (blank=True), o evento é salvo sem banner e sem exibir erro.
+
+Sim, a CreateView passa request.FILES automaticamente em get_form_kwargs(). Numa FBV, é preciso passar manualmente: Form(request.POST, request.FILES).
+
+DetailView: events/event_detail.html. DeleteView: events/event_confirm_delete.html. No contexto, o objeto se chama object (ou event).
+
+Requisições GET não devem alterar dados (evita exclusões acidentais por bots/links e ataques CSRF). O POST exige CSRF e confirma a ação.
+
+Etapa 3 – Ingressos com formset (relação 1:N)
+Controla os formulários do formset via campos ocultos (TOTAL_FORMS, INITIAL_FORMS, etc.). Sem ele, o Django lança ValidationError.
+
+Na criação, self.object começa como None. Após salvar o evento, atribuir formset.instance = self.object vincula os ingressos à chave primária gerada.
+
+Garante o salvamento em "tudo ou nada" (rollback se algo falhar). Sem ele, um erro ao salvar ingressos poderia deixar o evento salvo sem nenhum ingresso.
+
+Porque super().form_valid(form) salvaria o evento uma segunda vez. O mixin já salvou tudo no bloco atômico e apenas redireciona.
+
+Pela ordem de resolução de métodos (MRO) do Python, o mixin precisa sobrescrever get_context_data() e form_valid() da CBV. Na criação, self.object vale None.
+
+Não. Para 1:1 usam-se dois formulários com prefix diferentes (para não colidir nomes no HTML). Salva-se o evento, faz-se details = details_form.save(commit=False), atribui-se details.event = event e chama-se details.save().
+
+Etapa 4 – Login, cadastro e autorização
+Autenticação identifica quem é o usuário (login, logout, signup, LoginRequiredMixin). Autorização define o que ele pode fazer (AuthorRequiredMixin e {% if user == event.author %}).
+
+Cookie fica no navegador; sessão fica no servidor. Aparecem sessionid e csrftoken. O sessionid guarda apenas uma chave aleatória que aponta para a sessão no servidor.
+
+Logout altera estado e via GET ficaria vulnerável a CSRF. Usar link <a> retorna erro HTTP 405 Method Not Allowed.
+
+O ModelForm comum salva a senha em texto puro, mas o Django exige hash. O UserCreationForm usa set_password() para aplicar o hash antes de salvar.
+
+Esconder botões é só visual; o usuário ainda pode digitar a URL. O usuário B recebe HTTP 403 Forbidden; um visitante deslogado em /events/new/ é redirecionado para a página de login.
+
+Para impedir que o usuário manipule o formulário e crie/edite eventos em nome de outra pessoa. A view define author a partir de self.request.user.
